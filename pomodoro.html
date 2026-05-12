@@ -1,0 +1,941 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>番茄闹钟</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: #0a0a0f;
+    color: #c9d1d9;
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    user-select: none;
+    -webkit-user-select: none;
+    overflow: hidden;
+  }
+
+  /* Blurred background layer */
+  .bg-layer {
+    position: fixed;
+    inset: -40px;
+    z-index: 0;
+    background: url('头像.jpg') center/cover no-repeat;
+    filter: blur(50px) brightness(0.55) saturate(1.2);
+    transform: scale(1.05);
+  }
+
+  /* Subtle grain + vignette overlay */
+  .bg-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    background:
+      radial-gradient(ellipse at 50% 30%, rgba(120, 80, 200, 0.12) 0%, transparent 60%),
+      radial-gradient(ellipse at 80% 80%, rgba(40, 120, 200, 0.08) 0%, transparent 50%),
+      radial-gradient(ellipse at 20% 70%, rgba(200, 80, 120, 0.06) 0%, transparent 50%),
+      radial-gradient(ellipse at center, transparent 40%, rgba(0, 0, 0, 0.55) 100%);
+  }
+
+  .container {
+    text-align: center;
+    padding: 40px 36px;
+    border-radius: 28px;
+    background: rgba(18, 20, 28, 0.65);
+    box-shadow:
+      0 8px 32px rgba(0, 0, 0, 0.4),
+      0 0 0 1px rgba(255, 255, 255, 0.06),
+      inset 0 1px 0 rgba(255, 255, 255, 0.03);
+    max-width: 420px;
+    width: 92%;
+    position: relative;
+    z-index: 1;
+    backdrop-filter: blur(24px) saturate(1.4);
+    -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  }
+
+  /* ── Top bar: timer type switch ── */
+  .type-switch {
+    display: flex;
+    gap: 0;
+    background: rgba(255, 255, 255, 0.04);
+    border-radius: 10px;
+    padding: 3px;
+    margin-bottom: 28px;
+    backdrop-filter: blur(4px);
+  }
+  .type-btn {
+    flex: 1;
+    padding: 8px 0;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    color: #8b949e;
+    transition: all 0.2s ease;
+    background: transparent;
+    border: none;
+    font-family: inherit;
+    letter-spacing: 0.5px;
+  }
+  .type-btn.active {
+    background: #238636;
+    color: #fff;
+  }
+  .type-btn.active.countdown-active {
+    background: #da3633;
+  }
+
+  /* ── Timer ring ── */
+  .timer-wrapper {
+    position: relative;
+    width: 240px;
+    height: 240px;
+    margin: 0 auto 28px;
+  }
+
+  svg {
+    transform: rotate(-90deg);
+    width: 100%;
+    height: 100%;
+  }
+
+  .ring-bg {
+    fill: none;
+    stroke: rgba(255, 255, 255, 0.06);
+    stroke-width: 6;
+  }
+
+  .ring-progress {
+    fill: none;
+    stroke-width: 6;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 0.4s ease;
+  }
+  .ring-progress.countdown { stroke: #da3633; }
+  .ring-progress.countdown.break { stroke: #2ea043; }
+  .ring-progress.countup { stroke: #58a6ff; }
+
+  /* Glow effect */
+  .ring-glow {
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+    opacity: 0.5;
+    filter: blur(3px);
+  }
+
+  .time-display {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .time {
+    font-size: 50px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    color: #f0f6fc;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+
+  .time-label {
+    font-size: 12px;
+    font-weight: 400;
+    color: #8b949e;
+    margin-top: 6px;
+    letter-spacing: 2px;
+  }
+
+  /* ── Pomodoro mode tabs (countdown only) ── */
+  .pomo-tabs {
+    display: flex;
+    gap: 4px;
+    background: rgba(255, 255, 255, 0.04);
+    border-radius: 10px;
+    padding: 3px;
+    margin-bottom: 20px;
+    transition: opacity 0.2s;
+    backdrop-filter: blur(4px);
+  }
+  .pomo-tabs.hidden { opacity: 0; pointer-events: none; position: absolute; }
+
+  .pomo-tab {
+    flex: 1;
+    padding: 7px 0;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    color: #8b949e;
+    transition: all 0.2s ease;
+    background: transparent;
+    border: none;
+    font-family: inherit;
+  }
+  .pomo-tab.active { background: #da3633; color: #fff; }
+  .pomo-tab.active.break { background: #2ea043; }
+
+  /* ── Pomodoro dots ── */
+  .pomodoros {
+    display: flex;
+    justify-content: center;
+    gap: 6px;
+    margin-bottom: 20px;
+    min-height: 16px;
+    align-items: center;
+  }
+
+  .pomodoro-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #21262d;
+    transition: all 0.3s ease;
+  }
+  .pomodoro-dot.done { background: #da3633; box-shadow: 0 0 6px rgba(218,54,51,0.5); }
+
+  /* ── Controls ── */
+  .controls {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 20px;
+    margin-bottom: 24px;
+  }
+
+  button {
+    border: none;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    border-radius: 12px;
+    transition: all 0.15s ease;
+    outline: none;
+  }
+
+  .btn-main {
+    width: 140px;
+    padding: 14px 0;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: 1px;
+    border-radius: 14px;
+  }
+  .btn-main.start { background: #238636; color: #fff; }
+  .btn-main.start:hover { background: #2ea043; }
+  .btn-main.pause { background: #d29922; color: #fff; }
+  .btn-main.pause:hover { background: #e2a12a; }
+
+  .btn-icon {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.05);
+    color: #8b949e;
+    font-size: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    backdrop-filter: blur(4px);
+  }
+  .btn-icon:hover { background: rgba(255, 255, 255, 0.1); color: #f0f6fc; }
+
+  /* ── Stats row ── */
+  .stats {
+    display: flex;
+    justify-content: center;
+    gap: 24px;
+    margin-bottom: 18px;
+    font-size: 12px;
+    color: #8b949e;
+  }
+  .stat-item { text-align: center; }
+  .stat-value { font-size: 18px; font-weight: 600; color: #f0f6fc; }
+  .stat-label { font-size: 11px; color: #484f58; margin-top: 2px; }
+
+  /* ── Bottom row ── */
+  .bottom-row {
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+  }
+
+  .text-btn {
+    background: none;
+    border: none;
+    color: #484f58;
+    cursor: pointer;
+    font-size: 12px;
+    padding: 6px 12px;
+    font-family: inherit;
+    letter-spacing: 0.5px;
+    transition: color 0.15s;
+  }
+  .text-btn:hover { color: #c9d1d9; }
+
+  /* ── Panels ── */
+  .panel {
+    display: none;
+    margin-top: 16px;
+    padding: 18px;
+    background: rgba(255, 255, 255, 0.03);
+    border-radius: 14px;
+    text-align: left;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    backdrop-filter: blur(8px);
+  }
+  .panel.show { display: block; }
+
+  .panel-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: #8b949e;
+    letter-spacing: 1px;
+    margin-bottom: 12px;
+  }
+
+  .setting-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+  }
+  .setting-row:last-child { margin-bottom: 0; }
+  .setting-label { font-size: 13px; color: #8b949e; }
+
+  .setting-input {
+    width: 60px;
+    padding: 5px 8px;
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.04);
+    color: #c9d1d9;
+    font-family: inherit;
+    font-size: 13px;
+    text-align: center;
+    outline: none;
+  }
+  .setting-input:focus { border-color: #58a6ff; }
+  .setting-unit { color: #484f58; font-size: 11px; margin-left: 4px; }
+
+  /* ── History panel ── */
+  .history-list { max-height: 200px; overflow-y: auto; }
+
+  .history-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    font-size: 13px;
+  }
+  .history-item:last-child { border-bottom: none; }
+  .history-date { color: #484f58; font-size: 11px; }
+  .history-type {
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-weight: 500;
+  }
+  .history-type.work { background: rgba(218,54,51,0.15); color: #da3633; }
+  .history-type.free { background: rgba(88,166,255,0.15); color: #58a6ff; }
+  .history-type.short { background: rgba(46,160,67,0.15); color: #2ea043; }
+  .history-type.long { background: rgba(46,160,67,0.15); color: #2ea043; }
+  .history-empty { color: #484f58; font-size: 13px; text-align: center; padding: 20px 0; }
+  .history-clear { margin-top: 10px; font-size: 11px; }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.08); border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<div class="bg-layer"></div>
+<div class="bg-overlay"></div>
+
+<div class="container">
+  <!-- Timer type: Countdown vs Count-up -->
+  <div class="type-switch">
+    <button class="type-btn active countdown-active" id="typeCountdown" onclick="switchTimerType('countdown')">倒计时</button>
+    <button class="type-btn" id="typeCountup" onclick="switchTimerType('countup')">正计时</button>
+  </div>
+
+  <!-- Pomodoro mode tabs (countdown only) -->
+  <div class="pomo-tabs" id="pomoTabs">
+    <button class="pomo-tab active" data-mode="work">专注</button>
+    <button class="pomo-tab" data-mode="shortBreak">短休息</button>
+    <button class="pomo-tab" data-mode="longBreak">长休息</button>
+  </div>
+
+  <!-- Timer ring -->
+  <div class="timer-wrapper">
+    <svg viewBox="0 0 100 100">
+      <circle class="ring-bg" cx="50" cy="50" r="44"/>
+      <circle class="ring-progress countdown" id="ring" cx="50" cy="50" r="44"
+              stroke-dasharray="276.46" stroke-dashoffset="0"/>
+    </svg>
+    <div class="time-display">
+      <div class="time" id="time">25:00</div>
+      <div class="time-label" id="label">专注</div>
+    </div>
+  </div>
+
+  <!-- Pomodoro dots (countdown only) -->
+  <div class="pomodoros" id="pomodoroDots"></div>
+
+  <!-- Controls -->
+  <div class="controls">
+    <button class="btn-icon" id="btnReset" onclick="resetTimer()" title="重置">⟳</button>
+    <button class="btn-main start" id="btnStart" onclick="toggleTimer()">开始</button>
+    <button class="btn-icon" id="btnSkip" onclick="skipToNext()" title="跳过">⏭</button>
+  </div>
+
+  <!-- Stats -->
+  <div class="stats">
+    <div class="stat-item">
+      <div class="stat-value" id="statFocus">0m</div>
+      <div class="stat-label">今日专注</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-value" id="statSessions">0</div>
+      <div class="stat-label">今日次数</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-value" id="statStreak">0</div>
+      <div class="stat-label">连续天数</div>
+    </div>
+  </div>
+
+  <!-- Bottom buttons -->
+  <div class="bottom-row">
+    <button class="text-btn" onclick="togglePanel('settingsPanel')">设置</button>
+    <button class="text-btn" onclick="togglePanel('historyPanel')">历史</button>
+  </div>
+
+  <!-- Settings panel -->
+  <div class="panel" id="settingsPanel">
+    <div class="panel-title">设置</div>
+    <div class="setting-row">
+      <span class="setting-label">专注时长</span>
+      <span><input class="setting-input" id="workMinutes" type="number" min="1" max="120" value="25"><span class="setting-unit">分</span></span>
+    </div>
+    <div class="setting-row">
+      <span class="setting-label">短休息</span>
+      <span><input class="setting-input" id="shortBreakMinutes" type="number" min="1" max="60" value="5"><span class="setting-unit">分</span></span>
+    </div>
+    <div class="setting-row">
+      <span class="setting-label">长休息</span>
+      <span><input class="setting-input" id="longBreakMinutes" type="number" min="1" max="60" value="15"><span class="setting-unit">分</span></span>
+    </div>
+    <div class="setting-row">
+      <span class="setting-label">长休息间隔</span>
+      <span><input class="setting-input" id="longBreakInterval" type="number" min="1" max="10" value="4"><span class="setting-unit">个番茄</span></span>
+    </div>
+  </div>
+
+  <!-- History panel -->
+  <div class="panel" id="historyPanel">
+    <div class="panel-title">近期记录</div>
+    <div class="history-list" id="historyList"></div>
+    <button class="text-btn history-clear" onclick="clearHistory()">清空记录</button>
+  </div>
+</div>
+
+<script>
+  const CIRCUMFERENCE = 2 * Math.PI * 44; // ~276.46
+  const STORAGE_KEY = 'pomodoro_data';
+
+  // DOM refs
+  const ring = document.getElementById('ring');
+  const timeEl = document.getElementById('time');
+  const labelEl = document.getElementById('label');
+  const btnStart = document.getElementById('btnStart');
+  const btnSkip = document.getElementById('btnSkip');
+  const btnReset = document.getElementById('btnReset');
+  const dotsContainer = document.getElementById('pomodoroDots');
+  const pomoTabs = document.getElementById('pomoTabs');
+  const pomoTabBtns = document.querySelectorAll('.pomo-tab');
+  const typeBtns = document.querySelectorAll('.type-btn');
+
+  // State
+  let timerType = 'countdown'; // 'countdown' | 'countup'
+  let pomoMode = 'work';       // 'work' | 'shortBreak' | 'longBreak'
+  let totalSeconds = 25 * 60;
+  let elapsed = 0;             // seconds elapsed (used differently per mode)
+  let timerInterval = null;
+  let isRunning = false;
+  let completedPomodoros = 0;
+
+  // Persistent data
+  let data = loadData();
+
+  function loadData() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch (e) { /* ignore */ }
+    return { history: [] };
+  }
+
+  function saveData() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    } catch (e) { /* ignore */ }
+  }
+
+  function todayStr() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  }
+
+  // ── Settings ──
+  function getSettings() {
+    return {
+      work: parseInt(document.getElementById('workMinutes').value) * 60,
+      shortBreak: parseInt(document.getElementById('shortBreakMinutes').value) * 60,
+      longBreak: parseInt(document.getElementById('longBreakMinutes').value) * 60,
+      longBreakInterval: parseInt(document.getElementById('longBreakInterval').value),
+    };
+  }
+
+  // ── Timer type switch ──
+  function switchTimerType(type) {
+    if (isRunning) return;
+    timerType = type;
+
+    typeBtns.forEach(b => b.classList.remove('active', 'countdown-active'));
+    const activeBtn = type === 'countdown' ? document.getElementById('typeCountdown') : document.getElementById('typeCountup');
+    activeBtn.classList.add('active');
+    if (type === 'countdown') activeBtn.classList.add('countdown-active');
+
+    ring.classList.remove('break', 'countdown', 'countup');
+    ring.classList.add(type);
+
+    // Show/hide pomodoro tabs
+    if (type === 'countdown') {
+      pomoTabs.classList.remove('hidden');
+      btnSkip.style.visibility = 'visible';
+      btnSkip.textContent = '⏭';
+      btnSkip.title = '跳过';
+      dotsContainer.style.visibility = 'visible';
+      setPomoMode(pomoMode);
+    } else {
+      pomoTabs.classList.add('hidden');
+      btnSkip.style.visibility = 'visible';
+      btnSkip.textContent = '⏹';
+      btnSkip.title = '结束并记录';
+      dotsContainer.style.visibility = 'hidden';
+      ring.className = 'ring-progress countup';
+      labelEl.textContent = '正计时';
+      btnStart.style.background = '';
+      btnStart.className = 'btn-main start';
+      elapsed = 0;
+      totalSeconds = 3600; // display ring per hour
+      updateCountupDisplay();
+    }
+  }
+
+  // ── Pomodoro mode (countdown) ──
+  function setPomoMode(mode) {
+    if (timerType !== 'countdown') return;
+    const settings = getSettings();
+    pomoMode = mode;
+    totalSeconds = pomoMode === 'work' ? settings.work : pomoMode === 'shortBreak' ? settings.shortBreak : settings.longBreak;
+    elapsed = 0;
+
+    pomoTabBtns.forEach(t => t.classList.remove('active', 'break'));
+    const activeTab = document.querySelector(`.pomo-tab[data-mode="${pomoMode}"]`);
+    if (activeTab) {
+      activeTab.classList.add('active');
+      if (pomoMode !== 'work') activeTab.classList.add('break');
+    }
+
+    ring.classList.remove('break', 'countdown', 'countup');
+    ring.classList.add('countdown');
+    if (pomoMode !== 'work') ring.classList.add('break');
+
+    if (pomoMode === 'work') {
+      labelEl.textContent = '专注';
+    } else {
+      labelEl.textContent = pomoMode === 'shortBreak' ? '短休息' : '长休息';
+    }
+
+    resetTimer();
+  }
+
+  // ── Display ──
+  function updateCountdownDisplay() {
+    const remaining = totalSeconds - elapsed;
+    const m = Math.floor(Math.max(0, remaining) / 60);
+    const s = Math.max(0, remaining) % 60;
+    timeEl.textContent = String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+
+    const progress = Math.min(remaining / totalSeconds, 1);
+    ring.style.strokeDashoffset = CIRCUMFERENCE * (1 - progress);
+
+    document.title = `${timeEl.textContent} — ${labelEl.textContent}`;
+  }
+
+  function updateCountupDisplay() {
+    const h = Math.floor(elapsed / 3600);
+    const m = Math.floor((elapsed % 3600) / 60);
+    const s = elapsed % 60;
+
+    if (h > 0) {
+      timeEl.textContent = String(h) + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+    } else {
+      timeEl.textContent = String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+    }
+
+    // Ring fills over 1 hour, then resets
+    const hourProgress = (elapsed % 3600) / 3600;
+    ring.style.strokeDashoffset = CIRCUMFERENCE * (1 - hourProgress);
+
+    document.title = `${timeEl.textContent} — 正计时`;
+  }
+
+  function updateDisplay() {
+    if (timerType === 'countdown') {
+      updateCountdownDisplay();
+    } else {
+      updateCountupDisplay();
+    }
+  }
+
+  // ── Timer control ──
+  function toggleTimer() {
+    if (isRunning) { pauseTimer(); }
+    else { startTimer(); }
+  }
+
+  function startTimer() {
+    if (timerType === 'countdown' && elapsed >= totalSeconds) {
+      elapsed = 0;
+      updateDisplay();
+    }
+
+    isRunning = true;
+    timerInterval = setInterval(tick, 1000);
+    btnStart.textContent = '暂停';
+    btnStart.classList.remove('start');
+    btnStart.classList.add('pause');
+    disableSettings(true);
+  }
+
+  function pauseTimer() {
+    isRunning = false;
+    clearInterval(timerInterval);
+    timerInterval = null;
+    btnStart.textContent = '开始';
+    btnStart.classList.remove('pause');
+    btnStart.classList.add('start');
+    disableSettings(false);
+  }
+
+  function resetTimer() {
+    pauseTimer();
+    // In countup mode with meaningful elapsed time, record before resetting
+    if (timerType === 'countup' && elapsed >= 60) {
+      addHistory('free', elapsed);
+      updateStats();
+    }
+    elapsed = 0;
+    updateDisplay();
+  }
+
+  function tick() {
+    elapsed++;
+
+    if (timerType === 'countdown') {
+      updateCountdownDisplay();
+      if (elapsed >= totalSeconds) {
+        onCountdownComplete();
+      }
+    } else {
+      updateCountupDisplay();
+    }
+
+    // Update title every second
+    if (timerType === 'countdown') {
+      const rem = totalSeconds - elapsed;
+      const m = Math.floor(Math.max(0, rem) / 60);
+      const s = Math.max(0, rem) % 60;
+      document.title = `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')} — ${labelEl.textContent}`;
+    } else {
+      const h = Math.floor(elapsed / 3600);
+      const m = Math.floor((elapsed % 3600) / 60);
+      const s = elapsed % 60;
+      const ts = h > 0 ? `${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}` : `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+      document.title = `${ts} — 正计时`;
+    }
+  }
+
+  // ── Completion handlers ──
+  function onCountdownComplete() {
+    pauseTimer();
+    notify(
+      pomoMode === 'work' ? '专注时间结束！' : '休息时间结束！',
+      pomoMode === 'work' ? '干得漂亮，休息一下吧' : '休息好了，继续加油'
+    );
+
+    if (pomoMode === 'work') {
+      completedPomodoros++;
+      renderDots();
+      // Record session
+      addHistory('work', totalSeconds);
+      updateStats();
+
+      const settings = getSettings();
+      if (completedPomodoros % settings.longBreakInterval === 0) {
+        setPomoMode('longBreak');
+      } else {
+        setPomoMode('shortBreak');
+      }
+      startTimer();
+    } else {
+      setPomoMode('work');
+      startTimer();
+    }
+  }
+
+  function onCountupComplete() {
+    pauseTimer();
+    const duration = elapsed;
+    if (duration >= 60) {
+      notify('正计时结束', `本次专注 ${formatDuration(duration)}`);
+      addHistory('free', duration);
+      updateStats();
+    }
+    elapsed = 0;
+    updateDisplay();
+  }
+
+  function skipToNext() {
+    pauseTimer();
+    if (timerType === 'countdown') {
+      onCountdownComplete();
+    } else {
+      onCountupComplete();
+    }
+  }
+
+  // ── History ──
+  function addHistory(type, duration) {
+    data.history.unshift({
+      date: todayStr(),
+      type: type,
+      duration: duration,
+      timestamp: Date.now(),
+    });
+    // Keep last 100 entries
+    if (data.history.length > 100) data.history = data.history.slice(0, 100);
+    saveData();
+  }
+
+  function clearHistory() {
+    data.history = [];
+    saveData();
+    renderHistory();
+    updateStats();
+  }
+
+  const TYPE_LABELS = { work: '番茄', free: '自由', short: '短休', long: '长休' };
+
+  function formatDuration(sec) {
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    if (h > 0) return `${h}h ${m}m`;
+    return `${m}m`;
+  }
+
+  function renderHistory() {
+    const list = document.getElementById('historyList');
+    const recent = data.history.slice(0, 20);
+
+    if (recent.length === 0) {
+      list.innerHTML = '<div class="history-empty">暂无记录</div>';
+      return;
+    }
+
+    list.innerHTML = recent.map(h => {
+      const d = new Date(h.timestamp);
+      const dateLabel = `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+      return `
+        <div class="history-item">
+          <span class="history-date">${dateLabel}</span>
+          <span class="history-type ${h.type}">${TYPE_LABELS[h.type] || h.type}</span>
+          <span>${formatDuration(h.duration)}</span>
+        </div>
+      `;
+    }).join('');
+  }
+
+  // ── Stats ──
+  function updateStats() {
+    const today = todayStr();
+
+    // Today's focus + free sessions
+    const todaySessions = data.history.filter(h => h.date === today && (h.type === 'work' || h.type === 'free'));
+    const totalSec = todaySessions.reduce((sum, h) => sum + h.duration, 0);
+
+    document.getElementById('statFocus').textContent = formatDuration(totalSec);
+    document.getElementById('statSessions').textContent = todaySessions.length;
+
+    // Streak: consecutive days with at least one session
+    let streak = 0;
+    const dates = [...new Set(data.history.filter(h => h.type === 'work' || h.type === 'free').map(h => h.date))].sort().reverse();
+    if (dates.length > 0) {
+      const now = new Date();
+      // Check if today or yesterday has a session to start streak
+      const todayDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      let checkDate = new Date(todayDate);
+
+      for (let i = 0; i < dates.length; i++) {
+        const checkStr = `${checkDate.getFullYear()}-${String(checkDate.getMonth()+1).padStart(2,'0')}-${String(checkDate.getDate()).padStart(2,'0')}`;
+        if (dates.includes(checkStr)) {
+          streak++;
+          checkDate.setDate(checkDate.getDate() - 1);
+        } else if (i === 0) {
+          // Today no session, check if yesterday had one
+          checkDate.setDate(checkDate.getDate() - 1);
+          const yesterdayStr = `${checkDate.getFullYear()}-${String(checkDate.getMonth()+1).padStart(2,'0')}-${String(checkDate.getDate()).padStart(2,'0')}`;
+          if (dates.includes(yesterdayStr)) {
+            streak++;
+            checkDate.setDate(checkDate.getDate() - 1);
+            continue;
+          }
+          break;
+        } else {
+          break;
+        }
+      }
+    }
+    document.getElementById('statStreak').textContent = streak;
+  }
+
+  // ── Notification ──
+  function notify(title, body) {
+    if (Notification.permission === 'granted') {
+      new Notification(title, { body, silent: false });
+    } else if (Notification.permission === 'default') {
+      Notification.requestPermission().then(p => {
+        if (p === 'granted') new Notification(title, { body, silent: false });
+      });
+    }
+    // Always play sound
+    playSound();
+  }
+
+  function playSound() {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      [523.25, 659.25, 783.99].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        gain.gain.value = 0.12;
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4 + i * 0.15);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(ctx.currentTime + i * 0.2);
+        osc.stop(ctx.currentTime + 0.5 + i * 0.2);
+      });
+    } catch (e) { /* ignore */ }
+  }
+
+  // ── UI helpers ──
+  function disableSettings(dis) {
+    document.getElementById('workMinutes').disabled = dis;
+    document.getElementById('shortBreakMinutes').disabled = dis;
+    document.getElementById('longBreakMinutes').disabled = dis;
+    document.getElementById('longBreakInterval').disabled = dis;
+    typeBtns.forEach(b => b.disabled = dis);
+    pomoTabBtns.forEach(t => {
+      if (!t.classList.contains('active')) t.disabled = dis;
+    });
+  }
+
+  function togglePanel(id) {
+    const panel = document.getElementById(id);
+    const otherId = id === 'settingsPanel' ? 'historyPanel' : 'settingsPanel';
+    document.getElementById(otherId).classList.remove('show');
+    panel.classList.toggle('show');
+    if (id === 'historyPanel') renderHistory();
+  }
+
+  function renderDots() {
+    const settings = getSettings();
+    const count = settings.longBreakInterval;
+    dotsContainer.innerHTML = '';
+
+    const currentCycle = Math.max(0, Math.floor((completedPomodoros - 1) / count) * count);
+    for (let i = 0; i < count; i++) {
+      const dot = document.createElement('div');
+      dot.className = 'pomodoro-dot';
+      if (i < completedPomodoros - currentCycle) dot.classList.add('done');
+      dotsContainer.appendChild(dot);
+    }
+  }
+
+  // ── Event listeners ──
+  pomoTabBtns.forEach(tab => {
+    tab.addEventListener('click', () => {
+      if (isRunning || timerType !== 'countdown') return;
+      setPomoMode(tab.dataset.mode);
+    });
+  });
+
+  ['workMinutes', 'shortBreakMinutes', 'longBreakMinutes', 'longBreakInterval'].forEach(id => {
+    document.getElementById(id).addEventListener('change', () => {
+      if (!isRunning && timerType === 'countdown') {
+        const settings = getSettings();
+        totalSeconds = pomoMode === 'work' ? settings.work : pomoMode === 'shortBreak' ? settings.shortBreak : settings.longBreak;
+        elapsed = 0;
+        updateDisplay();
+        renderDots();
+      }
+    });
+  });
+
+  // Keyboard shortcuts
+  document.addEventListener('keydown', e => {
+    if (e.target.tagName === 'INPUT') return; // don't capture when typing in inputs
+    if (e.code === 'Space') {
+      e.preventDefault();
+      toggleTimer();
+    } else if (e.code === 'KeyR') {
+      resetTimer();
+    } else if (e.code === 'KeyN') {
+      skipToNext();
+    } else if (e.code === 'KeyS' && !isRunning) {
+      // S key: toggle between countdown/countup when stopped
+      e.preventDefault();
+      switchTimerType(timerType === 'countdown' ? 'countup' : 'countdown');
+    }
+  });
+
+  // ── Init ──
+  renderDots();
+  updateStats();
+  updateDisplay();
+</script>
+</body>
+</html>
